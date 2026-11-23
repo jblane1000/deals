@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Lists — Deals{% endblock %}
+{% block content %}
+<div id="lists-container">
+  {% for lst in lists %}
+  <section class="panel list-section" data-list-id="{{ lst.id }}">
+    <div class="section-head">
+      <h2>{{ lst.name }}</h2>
+      <span class="badge badge-neutral">{{ lst.kind }}</span>
+    </div>
+
+    <form class="add-item-form" data-list-id="{{ lst.id }}" autocomplete="off">
+      <div class="add-item-grid">
+        <input name="name" type="text" placeholder="Add item..." required aria-label="Item name">
+        <input name="qty" type="text" placeholder="Qty" aria-label="Quantity">
+      </div>
+      <div class="add-item-grid">
+        <input name="note" type="text" placeholder="Note (optional)" aria-label="Note">
+        <button type="submit" class="btn-primary">Add</button>
+      </div>
+    </form>
+
+    <ul class="item-list" data-list-items="{{ lst.id }}">
+      {% for item in lst["items"] %}
+      <li class="list-item-row {% if item.checked %}is-checked{% endif %}" data-item-id="{{ item.id }}">
+        <label class="check-label">
+          <input type="checkbox" class="item-check" {% if item.checked %}checked{% endif %}>
+          <span class="item-text">
+            <span class="item-name">{{ item.name }}</span>
+            {% if item.qty %}<span class="item-meta">({{ item.qty }})</span>{% endif %}
+            {% if item.note %}<span class="item-note">{{ item.note }}</span>{% endif %}
+            {% if item.deal %}
+            <span class="deal-chip">
+              ${{ "%.2f"|format(item.deal.price) }} @ {{ item.deal.merchant or "Unknown" }}
+              {% if item.deal.degraded %}(stale){% endif %}
+            </span>
+            {% endif %}
+          </span>
+        </label>
+        <button type="button" class="btn-danger item-delete" aria-label="Delete {{ item.name }}">Del</button>
+      </li>
+      {% else %}
+      <li class="empty-msg muted">No items yet.</li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

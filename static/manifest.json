@@ -1,0 +1,8 @@
+{
+  "name": "Deals",
+  "short_name": "Deals",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f6f4",
+  "theme_color": "#14532d"
+}

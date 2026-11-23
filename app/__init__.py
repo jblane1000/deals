@@ -1,0 +1,1 @@
+"""Deals household shopping application."""

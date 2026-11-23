@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Search — Deals{% endblock %}
+{% block content %}
+<section class="panel">
+  <form id="search-form" class="search-form" autocomplete="off">
+    <label class="sr-only" for="search-input">Search deals</label>
+    <input id="search-input" name="q" type="search" value="{{ initial_q }}" placeholder="Search flyers (e.g. milk, butter, coffee)" required>
+    <div class="search-row">
+      <label class="sr-only" for="sort-select">Sort order</label>
+      <select id="sort-select" name="sort">
+        <option value="unit-price-asc" {% if initial_sort == 'unit-price-asc' %}selected{% endif %}>Unit price (low)</option>
+        <option value="price-asc" {% if initial_sort == 'price-asc' %}selected{% endif %}>Price (low)</option>
+        <option value="price-desc" {% if initial_sort == 'price-desc' %}selected{% endif %}>Price (high)</option>
+        <option value="discount-desc" {% if initial_sort == 'discount-desc' %}selected{% endif %}>Discount %</option>
+        <option value="relevancy" {% if initial_sort == 'relevancy' %}selected{% endif %}>Relevancy</option>
+      </select>
+      <button type="submit" class="btn-primary">Search</button>
+    </div>
+  </form>
+</section>
+
+<div id="degraded-banner" class="alert alert-warn hidden" role="status">
+  Live Flipp search is degraded. Showing cached or empty results.
+</div>
+
+<p id="deals-status" class="status-line muted"></p>
+
+<script id="user-lists-data" type="application/json">{{ lists | tojson }}</script>
+<section id="deals-results" class="cards-list" aria-live="polite"></section>
+{% endblock %}

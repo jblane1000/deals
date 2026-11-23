@@ -1,0 +1,13 @@
+services:
+  deals:
+    build: .
+    ports:
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - ./data:/app/data
+    environment:
+      DEALS_SECRET: ${DEALS_SECRET:?DEALS_SECRET is required}
+      DEALS_DB: ${DEALS_DB:-/app/data/deals.db}
+      DEALS_POSTAL: ${DEALS_POSTAL:?DEALS_POSTAL is required}
+      DEALS_USERS: ${DEALS_USERS:?DEALS_USERS is required}
+      DEALS_HOUSEHOLD: ${DEALS_HOUSEHOLD:-Household}
