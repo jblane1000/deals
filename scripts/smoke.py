@@ -148,6 +148,42 @@ def main() -> int:
             "expected at least one deal when not degraded",
         )
 
+    # 3b. GET /api/deals?q=olive oil (default unit-price-asc ordering)
+    status, resp_headers, body = _request(opener1, "GET", f"{base}/api/deals?q=olive%20oil")
+    print(f"GET /api/deals?q=olive%20oil: {status}")
+    assert_that(status == 200, f"GET /api/deals?q=olive%20oil expected 200, got {status}")
+    try:
+        olive_deals = json.loads(body.decode("utf-8")) if body else []
+    except json.JSONDecodeError:
+        olive_deals = []
+        assert_that(False, "GET /api/deals?q=olive%20oil did not return valid JSON")
+    olive_degraded = resp_headers.get("x-deals-degraded", "").lower() == "true" or (
+        isinstance(olive_deals, list) and any(bool(row.get("degraded")) for row in olive_deals)
+    )
+    if olive_degraded:
+        print("Skipping olive oil unit-price ordering assertion: response is degraded.")
+    elif isinstance(olive_deals, list):
+        saw_null_unit = False
+        unit_prices: list[float] = []
+        for row in olive_deals:
+            up = row.get("unit_price")
+            if up is None:
+                saw_null_unit = True
+            else:
+                assert_that(
+                    not saw_null_unit,
+                    "olive oil deals had non-null unit_price after a null unit_price",
+                )
+                unit_prices.append(float(up))
+        assert_that(
+            len(unit_prices) >= 1,
+            "expected at least one olive oil deal with a non-null unit_price",
+        )
+        assert_that(
+            unit_prices == sorted(unit_prices),
+            f"olive oil unit_price values not non-decreasing: {unit_prices[:10]}",
+        )
+
     # 4. Find shared list id
     status, _, body = _request(opener1, "GET", f"{base}/api/lists")
     print(f"GET /api/lists ({user1_name}): {status}")
@@ -181,15 +217,65 @@ def main() -> int:
         print(f"PATCH /api/list/items/{item_id}: {status}")
         assert_that(status == 200, f"PATCH /api/list/items expected 200, got {status}")
 
-    # 7. GET /api/watchlist
+    # 7. GET /api/watchlist and POST/GET/DELETE unit-target staple
     status, _, _ = _request(opener1, "GET", f"{base}/api/watchlist")
     print(f"GET /api/watchlist: {status}")
     assert_that(status == 200, f"GET /api/watchlist expected 200, got {status}")
 
+    status, _, body = _request(
+        opener1,
+        "POST",
+        f"{base}/api/watchlist",
+        json_data={
+            "name": "olive oil",
+            "target_price": 8.0,
+            "target_unit_price": 12.0,
+            "target_unit": "L",
+        },
+    )
+    print(f"POST /api/watchlist: {status}")
+    assert_that(status == 201, f"POST /api/watchlist expected 201, got {status}")
+    created_staple = json.loads(body.decode("utf-8")) if status == 201 and body else {}
+    staple_id = created_staple.get("id")
+    assert_that(staple_id is not None, "POST /api/watchlist missing staple id")
+
     # 8. GET /api/watchlist/matches
-    status, _, _ = _request(opener1, "GET", f"{base}/api/watchlist/matches")
+    status, _, body = _request(opener1, "GET", f"{base}/api/watchlist/matches")
     print(f"GET /api/watchlist/matches: {status}")
     assert_that(status == 200, f"GET /api/watchlist/matches expected 200, got {status}")
+    try:
+        matches_data = json.loads(body.decode("utf-8")) if body else []
+    except json.JSONDecodeError:
+        matches_data = []
+        assert_that(False, "GET /api/watchlist/matches did not return valid JSON")
+    assert_that(isinstance(matches_data, list), "watchlist matches must be a JSON list")
+    required_match_keys = {
+        "name",
+        "target_price",
+        "target_unit_price",
+        "target_unit",
+        "best_by_unit",
+        "best_by_price",
+        "meets_target",
+        "basis",
+    }
+    if isinstance(matches_data, list):
+        for entry in matches_data:
+            missing = required_match_keys - set(entry.keys())
+            assert_that(not missing, f"watchlist match missing keys: {sorted(missing)}")
+        if staple_id is not None:
+            created_matches = [m for m in matches_data if m.get("id") == staple_id]
+            assert_that(bool(created_matches), "created olive oil staple missing from matches")
+            if created_matches:
+                assert_that(
+                    created_matches[0].get("basis") is not None,
+                    "created olive oil staple expected non-null basis",
+                )
+
+    if staple_id is not None:
+        status, _, _ = _request(opener1, "DELETE", f"{base}/api/watchlist/{staple_id}")
+        print(f"DELETE /api/watchlist/{staple_id}: {status}")
+        assert_that(status == 204, f"DELETE /api/watchlist expected 204, got {status}")
 
     # 9. GET /api/history?item=milk
     status, _, _ = _request(opener1, "GET", f"{base}/api/history?item=milk")

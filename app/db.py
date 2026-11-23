@@ -49,6 +49,8 @@ CREATE TABLE IF NOT EXISTS watchlist (
     household_id INTEGER NOT NULL REFERENCES household(id),
     name TEXT NOT NULL,
     target_price REAL NOT NULL,
+    target_unit_price REAL,
+    target_unit TEXT,
     created_at TEXT NOT NULL
 );
 
@@ -114,10 +116,20 @@ def db_session(db_path: str | None = None) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+def migrate_watchlist(conn: sqlite3.Connection) -> None:
+    """Idempotently add v1.1 unit-price columns to an existing watchlist table."""
+    cols = {str(row["name"]) for row in conn.execute("PRAGMA table_info(watchlist)").fetchall()}
+    if "target_unit_price" not in cols:
+        conn.execute("ALTER TABLE watchlist ADD COLUMN target_unit_price REAL")
+    if "target_unit" not in cols:
+        conn.execute("ALTER TABLE watchlist ADD COLUMN target_unit TEXT")
+
+
 def init_db(db_path: str | None = None) -> None:
-    """Initialize all SQLite tables if they do not exist."""
+    """Initialize all SQLite tables if they do not exist and run idempotent migrations."""
     with db_session(db_path) as conn:
         conn.executescript(_SCHEMA_SQL)
+        migrate_watchlist(conn)
 
 
 def seed_users_if_empty(conn: sqlite3.Connection) -> None:

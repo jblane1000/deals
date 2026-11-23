@@ -43,6 +43,8 @@ class WatchlistCreate(BaseModel):
 
     name: str = Field(min_length=1)
     target_price: float = Field(ge=0)
+    target_unit_price: float | None = Field(default=None, ge=0)
+    target_unit: str | None = None
 
 
 class PostalUpdate(BaseModel):
@@ -250,6 +252,7 @@ def api_deals(request: Request, q: str = "", sort: str = flipp.DEFAULT_SORT) -> 
         if not result.degraded and result.items:
             flipp.record_price_history(conn, result.items)
 
+        ordered_items = flipp.sort_items(result.items, clean_sort)
         payload = [
             {
                 "name": item.get("name", ""),
@@ -265,7 +268,7 @@ def api_deals(request: Request, q: str = "", sort: str = flipp.DEFAULT_SORT) -> 
                 "sale_story": item.get("sale_story"),
                 "degraded": result.degraded,
             }
-            for item in result.items
+            for item in ordered_items
         ]
         return JSONResponse(
             content=payload,
@@ -430,8 +433,8 @@ def watchlist_page(request: Request) -> Response:
             return user_or_redir
         user = user_or_redir
         rows = conn.execute(
-            "SELECT id, name, target_price, created_at FROM watchlist "
-            "WHERE household_id = ? ORDER BY created_at ASC, id ASC",
+            "SELECT id, name, target_price, target_unit_price, target_unit, created_at "
+            "FROM watchlist WHERE household_id = ? ORDER BY created_at ASC, id ASC",
             (user["household_id"],),
         ).fetchall()
         staples = [dict(row) for row in rows]
@@ -454,8 +457,8 @@ def api_get_watchlist(request: Request) -> list[dict[str, Any]]:
     with db.db_session() as conn:
         user = _require_api_user(request, conn)
         rows = conn.execute(
-            "SELECT id, name, target_price, created_at FROM watchlist "
-            "WHERE household_id = ? ORDER BY created_at ASC, id ASC",
+            "SELECT id, name, target_price, target_unit_price, target_unit, created_at "
+            "FROM watchlist WHERE household_id = ? ORDER BY created_at ASC, id ASC",
             (user["household_id"],),
         ).fetchall()
         return [dict(row) for row in rows]
@@ -463,21 +466,35 @@ def api_get_watchlist(request: Request) -> list[dict[str, Any]]:
 
 @app.post("/api/watchlist", status_code=201)
 def api_add_watchlist(request: Request, body: WatchlistCreate) -> dict[str, Any]:
-    """Add a staple with a target price to the household watchlist."""
+    """Add a staple with target price and optional unit target to the household watchlist."""
     clean_name = body.name.strip()
     if not clean_name:
         raise HTTPException(status_code=422, detail="Staple name must not be empty")
+
+    clean_unit = body.target_unit.strip() if body.target_unit is not None else None
+    if not clean_unit:
+        clean_unit = None
+    unit_price = float(body.target_unit_price) if body.target_unit_price is not None else None
 
     with db.db_session() as conn:
         user = _require_api_user(request, conn)
         now = db.utc_now_iso()
         cur = conn.execute(
-            "INSERT INTO watchlist (household_id, name, target_price, created_at) "
-            "VALUES (?, ?, ?, ?)",
-            (user["household_id"], clean_name, float(body.target_price), now),
+            "INSERT INTO watchlist "
+            "(household_id, name, target_price, target_unit_price, target_unit, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                user["household_id"],
+                clean_name,
+                float(body.target_price),
+                unit_price,
+                clean_unit,
+                now,
+            ),
         )
         row = conn.execute(
-            "SELECT id, name, target_price, created_at FROM watchlist WHERE id = ?",
+            "SELECT id, name, target_price, target_unit_price, target_unit, created_at "
+            "FROM watchlist WHERE id = ?",
             (int(cur.lastrowid),),
         ).fetchone()
         assert row is not None
@@ -499,6 +516,43 @@ def api_delete_watchlist(request: Request, item_id: int) -> Response:
     return Response(status_code=204)
 
 
+def _format_best_deal(item: dict[str, Any] | None) -> dict[str, Any] | None:
+    if item is None:
+        return None
+    return {
+        "merchant": item.get("merchant"),
+        "price": item.get("price"),
+        "unit_price": item.get("unit_price"),
+        "unit": item.get("unit"),
+        "valid_to": item.get("valid_to"),
+    }
+
+
+def _evaluate_watchlist_match(
+    *,
+    target_price: float | None,
+    target_unit_price: float | None,
+    target_unit: str | None,
+    best_by_unit: dict[str, Any] | None,
+    best_by_price: dict[str, Any] | None,
+) -> tuple[bool | None, str | None]:
+    """Compare deals against per-unit target first (literal unit match), else absolute price."""
+    if target_unit_price is not None and best_by_unit is not None:
+        best_unit_raw = best_by_unit.get("unit")
+        best_unit = best_unit_raw.strip() if isinstance(best_unit_raw, str) else None
+        unit_matches = target_unit is None or (
+            best_unit is not None and best_unit.lower() == target_unit.lower()
+        )
+        if unit_matches:
+            return float(best_by_unit["unit_price"]) <= target_unit_price, "unit_price"
+
+    if target_price is not None:
+        meets = best_by_price is not None and float(best_by_price["price"]) <= target_price
+        return meets, "price_absolute"
+
+    return None, None
+
+
 @app.get("/api/watchlist/matches")
 def api_watchlist_matches(request: Request) -> list[dict[str, Any]]:
     """Evaluate each watchlist staple against current cached deals."""
@@ -506,32 +560,60 @@ def api_watchlist_matches(request: Request) -> list[dict[str, Any]]:
         user = _require_api_user(request, conn)
         postal = _effective_postal(user)
         staples = conn.execute(
-            "SELECT id, name, target_price FROM watchlist "
+            "SELECT id, name, target_price, target_unit_price, target_unit FROM watchlist "
             "WHERE household_id = ? ORDER BY created_at ASC, id ASC",
             (user["household_id"],),
         ).fetchall()
 
         matches: list[dict[str, Any]] = []
         for staple in staples:
-            result = flipp.cached_search(conn, staple["name"], postal, "price-asc")
-            candidates = [item for item in result.items if item.get("price") is not None]
-            best_row: dict[str, Any] | None = None
-            if candidates:
-                cheapest = min(candidates, key=lambda item: float(item["price"]))
-                best_row = {
-                    "merchant": cheapest.get("merchant"),
-                    "price": cheapest["price"],
-                    "valid_to": cheapest.get("valid_to"),
-                }
+            result = flipp.cached_search(conn, staple["name"], postal, "unit-price-asc")
+            by_unit_sorted = flipp.sort_items(result.items, "unit-price-asc")
+            by_price_sorted = flipp.sort_items(result.items, "price-asc")
 
-            target_price = float(staple["target_price"])
-            meets_target = best_row is not None and float(best_row["price"]) <= target_price
+            best_unit_item = next(
+                (item for item in by_unit_sorted if item.get("unit_price") is not None),
+                None,
+            )
+            best_price_item = next(
+                (item for item in by_price_sorted if item.get("price") is not None),
+                None,
+            )
+
+            best_by_unit = _format_best_deal(best_unit_item)
+            best_by_price = _format_best_deal(best_price_item)
+
+            target_price = (
+                float(staple["target_price"]) if staple["target_price"] is not None else None
+            )
+            target_unit_price = (
+                float(staple["target_unit_price"])
+                if staple["target_unit_price"] is not None
+                else None
+            )
+            raw_unit = staple["target_unit"]
+            target_unit = (
+                raw_unit.strip() if isinstance(raw_unit, str) and raw_unit.strip() else None
+            )
+
+            meets_target, basis = _evaluate_watchlist_match(
+                target_price=target_price,
+                target_unit_price=target_unit_price,
+                target_unit=target_unit,
+                best_by_unit=best_by_unit,
+                best_by_price=best_by_price,
+            )
+
             entry: dict[str, Any] = {
                 "id": int(staple["id"]),
                 "name": staple["name"],
                 "target_price": target_price,
-                "best": best_row,
+                "target_unit_price": target_unit_price,
+                "target_unit": target_unit,
+                "best_by_unit": best_by_unit,
+                "best_by_price": best_by_price,
                 "meets_target": meets_target,
+                "basis": basis,
             }
             if result.degraded:
                 entry["degraded"] = True

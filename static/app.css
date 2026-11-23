@@ -252,6 +252,7 @@ select {
 .card-head,
 .section-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
@@ -282,6 +283,28 @@ select {
   color: var(--muted);
 }
 
+.deal-summary {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--brand);
+  overflow-wrap: anywhere;
+}
+
+.watchlist-headline {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 4px 0 2px;
+  overflow-wrap: anywhere;
+}
+
+.watchlist-subline {
+  font-size: 0.9rem;
+  color: var(--muted);
+  margin: 2px 0 6px;
+  overflow-wrap: anywhere;
+}
+
 .meta-row {
   display: flex;
   flex-wrap: wrap;
@@ -307,6 +330,7 @@ select {
 .deal-chip {
   display: inline-flex;
   align-items: center;
+  max-width: 100%;
   padding: 2px 8px;
   border-radius: 999px;
   font-size: 0.8rem;

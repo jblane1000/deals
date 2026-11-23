@@ -4,18 +4,19 @@
 
 ```bash
 cd /home/jblane1000/projects/deals
-/usr/bin/python3.12 -m venv .venv && . .venv/bin/activate && pip -q install -r requirements.txt
-pytest -q
-DEALS_NET=1 pytest -q -k live
-ruff check . && ruff format --check .
+env -u PYTHONPATH .venv/bin/python -m pytest -q
+env -u PYTHONPATH DEALS_NET=1 .venv/bin/python -m pytest -q -k live
+env -u PYTHONPATH .venv/bin/python -m ruff check .
+env -u PYTHONPATH .venv/bin/python -m ruff format --check .
 ```
 
 Smoke check against a running server:
 
 ```bash
-uvicorn app.main:app --port 8091 & sleep 3
-curl -s localhost:8091/healthz
-python scripts/smoke.py
+env -u PYTHONPATH DEALS_USERS="jason:p1,zhanna:p2" DEALS_POSTAL=L6H1A1 DEALS_SECRET=smoke-test-only \
+  DEALS_DB=/tmp/deals_smoke.db .venv/bin/python -m uvicorn app.main:app --port 8091
+env -u PYTHONPATH DEALS_USERS="jason:p1,zhanna:p2" DEALS_POSTAL=L6H1A1 \
+  .venv/bin/python scripts/smoke.py --base-url http://127.0.0.1:8091
 ```
 
 ## Operational & Reliability Rules

@@ -13,6 +13,16 @@
     return "$" + Number(value).toFixed(2);
   }
 
+  function formatUnitPrice(value, unit) {
+    if (value === null || value === undefined || Number.isNaN(Number(value))) return "no size";
+    return formatMoney(value) + (unit ? "/" + unit : "/unit");
+  }
+
+  function formatUnitNumber(value, unit) {
+    if (value === null || value === undefined || Number.isNaN(Number(value))) return "n/a";
+    return Number(value).toFixed(2) + (unit ? "/" + unit : "/unit");
+  }
+
   function formatDate(isoStr) {
     if (!isoStr) return "";
     return String(isoStr).slice(0, 10);
@@ -122,22 +132,17 @@
     const card = el("article", "card");
     const head = el("div", "card-head");
     head.appendChild(el("strong", "", item.name));
-    if (item.merchant) {
-      head.appendChild(el("span", "badge badge-neutral", item.merchant));
-    }
     card.appendChild(head);
 
     const priceRow = el("div", "price-row");
-    priceRow.appendChild(el("span", "price-now", formatMoney(item.price)));
+    const summaryParts = [formatMoney(item.price), formatUnitPrice(item.unit_price, item.unit)];
+    if (item.merchant) summaryParts.push(item.merchant);
+    priceRow.appendChild(el("span", "deal-summary", summaryParts.join(" · ")));
     if (item.was !== null && item.was !== undefined) {
       priceRow.appendChild(el("span", "price-was", formatMoney(item.was)));
     }
     if (item.discount_pct !== null && item.discount_pct !== undefined) {
       priceRow.appendChild(el("span", "badge badge-ok", "-" + item.discount_pct + "%"));
-    }
-    if (item.unit_price !== null && item.unit_price !== undefined) {
-      const unitLabel = item.unit ? "/" + item.unit : "/unit";
-      priceRow.appendChild(el("span", "badge badge-neutral", formatMoney(item.unit_price) + unitLabel));
     }
     card.appendChild(priceRow);
 
@@ -334,28 +339,59 @@
         const card = el("article", "card");
         const head = el("div", "card-head");
         head.appendChild(el("strong", "", row.name));
-        if (row.meets_target) {
-          head.appendChild(el("span", "badge badge-ok", "Meets target"));
+
+        let showedDegradedBadge = false;
+        if (row.basis === "unit_price" && row.best_by_unit) {
+          const targetStr = formatUnitPrice(row.target_unit_price, row.target_unit);
+          const actualStr = formatUnitNumber(row.best_by_unit.unit_price, row.best_by_unit.unit);
+          const label = (row.meets_target ? "meets " : "above ") + targetStr + " target (" + actualStr + ")";
+          head.appendChild(el("span", row.meets_target ? "badge badge-ok" : "badge badge-err", label));
+        } else if (row.basis === "price_absolute" && row.best_by_price) {
+          const targetStr = formatMoney(row.target_price);
+          const actualStr = formatMoney(row.best_by_price.price);
+          const label = (row.meets_target ? "meets " : "above ") + targetStr + " pack target (" + actualStr + ")";
+          head.appendChild(el("span", row.meets_target ? "badge badge-ok" : "badge badge-err", label));
         } else if (row.degraded) {
           head.appendChild(el("span", "badge badge-warn", "Degraded"));
-        } else if (row.best) {
-          head.appendChild(el("span", "badge badge-err", "Above target"));
+          showedDegradedBadge = true;
         } else {
           head.appendChild(el("span", "badge badge-neutral", "No match"));
         }
+        if (row.degraded && !showedDegradedBadge) {
+          head.appendChild(el("span", "badge badge-warn", "Degraded"));
+        }
         card.appendChild(head);
 
-        const targetLine = "Target: " + formatMoney(row.target_price);
-        let dealLine = "No current matching deal.";
-        if (row.best) {
-          dealLine =
-            "Best: " +
-            formatMoney(row.best.price) +
-            " at " +
-            (row.best.merchant || "Unknown") +
-            (row.best.valid_to ? " (until " + formatDate(row.best.valid_to) + ")" : "");
+        let headline = "No unit-priced deal";
+        if (row.best_by_unit) {
+          const b = row.best_by_unit;
+          headline =
+            formatUnitPrice(b.unit_price, b.unit) +
+            " · " +
+            formatMoney(b.price) +
+            (b.merchant ? " · " + b.merchant : "") +
+            (b.valid_to ? " (until " + formatDate(b.valid_to) + ")" : "");
         }
-        card.appendChild(el("div", "meta-row", targetLine + " • " + dealLine));
+        card.appendChild(el("div", "watchlist-headline", headline));
+
+        let subline = "cheapest pack: no current deal";
+        if (row.best_by_price) {
+          const p = row.best_by_price;
+          subline =
+            "cheapest pack: " +
+            formatMoney(p.price) +
+            " · " +
+            formatUnitPrice(p.unit_price, p.unit) +
+            (p.merchant ? " · " + p.merchant : "") +
+            (p.valid_to ? " (until " + formatDate(p.valid_to) + ")" : "");
+        }
+        card.appendChild(el("div", "watchlist-subline", subline));
+
+        const targetBits = ["Target: " + formatMoney(row.target_price) + " pack"];
+        if (row.target_unit_price !== null && row.target_unit_price !== undefined) {
+          targetBits.push(formatUnitPrice(row.target_unit_price, row.target_unit));
+        }
+        card.appendChild(el("div", "meta-row", targetBits.join(" · ")));
 
         const actions = el("div", "card-actions");
         const delBtn = el("button", "btn-danger", "Remove");
@@ -382,18 +418,29 @@
       ev.preventDefault();
       const nameEl = document.getElementById("staple-name");
       const targetEl = document.getElementById("staple-target");
+      const unitTargetEl = document.getElementById("staple-unit-target");
+      const unitEl = document.getElementById("staple-unit");
       if (!nameEl || !targetEl) return;
+      const payload = {
+        name: nameEl.value.trim(),
+        target_price: Number(targetEl.value),
+      };
+      if (unitTargetEl && unitTargetEl.value.trim() !== "") {
+        payload.target_unit_price = Number(unitTargetEl.value);
+      }
+      if (unitEl && unitEl.value.trim() !== "") {
+        payload.target_unit = unitEl.value.trim();
+      }
       const res = await fetch("/api/watchlist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: nameEl.value.trim(),
-          target_price: Number(targetEl.value),
-        }),
+        body: JSON.stringify(payload),
       });
       if (res.ok) {
         nameEl.value = "";
         targetEl.value = "";
+        if (unitTargetEl) unitTargetEl.value = "";
+        if (unitEl) unitEl.value = "";
         refreshWatchlistMatches();
       }
     });

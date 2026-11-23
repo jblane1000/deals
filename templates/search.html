@@ -8,7 +8,7 @@
     <div class="search-row">
       <label class="sr-only" for="sort-select">Sort order</label>
       <select id="sort-select" name="sort">
-        <option value="unit-price-asc" {% if initial_sort == 'unit-price-asc' %}selected{% endif %}>Unit price (low)</option>
+        <option value="unit-price-asc" {% if not initial_sort or initial_sort == 'unit-price-asc' %}selected{% endif %}>Unit price (low)</option>
         <option value="price-asc" {% if initial_sort == 'price-asc' %}selected{% endif %}>Price (low)</option>
         <option value="price-desc" {% if initial_sort == 'price-desc' %}selected{% endif %}>Price (high)</option>
         <option value="discount-desc" {% if initial_sort == 'discount-desc' %}selected{% endif %}>Discount %</option>

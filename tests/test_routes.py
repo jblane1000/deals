@@ -114,10 +114,14 @@ def test_full_user_workflow_and_isolation(
     matches_resp = client.get("/api/watchlist/matches")
     assert matches_resp.status_code == 200
     matches = {row["name"]: row for row in matches_resp.json()}
+    assert matches["milk"]["basis"] == "price_absolute"
     assert matches["milk"]["meets_target"] is True
-    assert matches["milk"]["best"]["price"] == 4.98
+    assert matches["milk"]["best_by_price"]["price"] == 4.98
+    assert matches["milk"]["best_by_unit"]["unit_price"] == 1.25
+    assert matches["skim milk"]["basis"] == "price_absolute"
     assert matches["skim milk"]["meets_target"] is False
-    assert matches["skim milk"]["best"]["price"] == 4.98
+    assert matches["skim milk"]["best_by_price"]["price"] == 4.98
+    assert matches["skim milk"]["best_by_unit"]["unit_price"] == 1.25
 
     # Postal override validation & update
     assert client.post("/api/user/postal", json={"postal_code": "INVALID!"}).status_code == 422
@@ -169,6 +173,8 @@ def test_watchlist_matches_reports_degraded_when_flipp_fails(
     assert resp.status_code == 200
     rows: list[dict[str, Any]] = resp.json()
     assert len(rows) == 1
-    assert rows[0]["best"] is None
+    assert rows[0]["best_by_unit"] is None
+    assert rows[0]["best_by_price"] is None
+    assert rows[0]["basis"] == "price_absolute"
     assert rows[0]["meets_target"] is False
     assert rows[0]["degraded"] is True

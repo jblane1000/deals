@@ -45,6 +45,55 @@ def normalize_sort(sort: str | None) -> str:
     return DEFAULT_SORT
 
 
+def sort_items(items: list[dict[str, Any]], sort: str = DEFAULT_SORT) -> list[dict[str, Any]]:
+    """Return a new list of deal items deterministically ordered by the requested sort key."""
+    clean_sort = normalize_sort(sort)
+    if clean_sort == "relevancy":
+        return list(items)
+
+    def _unit_price_key(item: dict[str, Any]) -> tuple[int, float, int, float, str]:
+        up = _to_float(item.get("unit_price"))
+        price = _to_float(item.get("price"))
+        name = str(item.get("name") or "")
+        price_missing = 0 if price is not None else 1
+        price_val = price if price is not None else 0.0
+        if up is not None:
+            return (0, up, price_missing, price_val, name)
+        return (1, 0.0, price_missing, price_val, name)
+
+    def _price_asc_key(item: dict[str, Any]) -> tuple[int, float, str]:
+        price = _to_float(item.get("price"))
+        name = str(item.get("name") or "")
+        if price is not None:
+            return (0, price, name)
+        return (1, 0.0, name)
+
+    def _price_desc_key(item: dict[str, Any]) -> tuple[int, float, str]:
+        price = _to_float(item.get("price"))
+        name = str(item.get("name") or "")
+        if price is not None:
+            return (0, -price, name)
+        return (1, 0.0, name)
+
+    def _discount_desc_key(item: dict[str, Any]) -> tuple[int, float, int, float, str]:
+        disc = _to_float(item.get("discount_pct"))
+        price = _to_float(item.get("price"))
+        name = str(item.get("name") or "")
+        disc_missing = 0 if disc is not None else 1
+        disc_val = -disc if disc is not None else 0.0
+        price_missing = 0 if price is not None else 1
+        price_val = price if price is not None else 0.0
+        return (disc_missing, disc_val, price_missing, price_val, name)
+
+    key_fn = {
+        "unit-price-asc": _unit_price_key,
+        "price-asc": _price_asc_key,
+        "price-desc": _price_desc_key,
+        "discount-desc": _discount_desc_key,
+    }[clean_sort]
+    return sorted(items, key=key_fn)
+
+
 def normalize_postal(postal: str | None) -> str:
     """Normalize postal/ZIP code to uppercase with spaces and hyphens removed."""
     if not postal:
