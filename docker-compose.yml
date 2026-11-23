@@ -2,9 +2,12 @@ services:
   deals:
     build: .
     ports:
-      - "127.0.0.1:8090:8090"
+      - "127.0.0.1:8093:8093"
     volumes:
       - ./data:/app/data
+      # The flipp CLI lives on the host; mount it read-only rather than vendoring third-party
+      # code into this repository. /usr/local/bin/flipp (created in the image) execs it via node.
+      - /home/jblane1000/.local/opt/flipp-cli:/opt/flipp-cli:ro
     environment:
       DEALS_SECRET: ${DEALS_SECRET:?DEALS_SECRET is required}
       DEALS_DB: ${DEALS_DB:-/app/data/deals.db}
