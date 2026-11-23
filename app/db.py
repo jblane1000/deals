@@ -11,7 +11,20 @@ from pathlib import Path
 
 from app.auth import hash_password
 
-_SCHEMA_SQL = """
+_WATCHLIST_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS watchlist (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    household_id INTEGER NOT NULL REFERENCES household(id),
+    name TEXT NOT NULL,
+    target_price REAL,
+    target_unit_price REAL,
+    target_unit TEXT,
+    created_at TEXT NOT NULL
+);
+"""
+
+_SCHEMA_SQL = (
+    """
 CREATE TABLE IF NOT EXISTS household (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL
@@ -43,17 +56,9 @@ CREATE TABLE IF NOT EXISTS list_item (
     checked INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
-
-CREATE TABLE IF NOT EXISTS watchlist (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    household_id INTEGER NOT NULL REFERENCES household(id),
-    name TEXT NOT NULL,
-    target_price REAL NOT NULL,
-    target_unit_price REAL,
-    target_unit TEXT,
-    created_at TEXT NOT NULL
-);
-
+"""
+    + _WATCHLIST_TABLE_SQL
+    + """
 CREATE TABLE IF NOT EXISTS price_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     item_name TEXT NOT NULL,
@@ -73,6 +78,7 @@ CREATE TABLE IF NOT EXISTS deals_cache (
     PRIMARY KEY (query_key, postal)
 );
 """
+)
 
 
 def utc_now_iso() -> str:
@@ -117,12 +123,31 @@ def db_session(db_path: str | None = None) -> Iterator[sqlite3.Connection]:
 
 
 def migrate_watchlist(conn: sqlite3.Connection) -> None:
-    """Idempotently add v1.1 unit-price columns to an existing watchlist table."""
-    cols = {str(row["name"]) for row in conn.execute("PRAGMA table_info(watchlist)").fetchall()}
+    """Idempotently add v1.1 unit-price columns and relax target_price to nullable."""
+    cols = {
+        str(row["name"]): row for row in conn.execute("PRAGMA table_info(watchlist)").fetchall()
+    }
     if "target_unit_price" not in cols:
         conn.execute("ALTER TABLE watchlist ADD COLUMN target_unit_price REAL")
     if "target_unit" not in cols:
         conn.execute("ALTER TABLE watchlist ADD COLUMN target_unit TEXT")
+
+    target_price_col = cols.get("target_price")
+    if target_price_col is not None and int(target_price_col["notnull"]):
+        _rebuild_watchlist_nullable_target_price(conn)
+
+
+def _rebuild_watchlist_nullable_target_price(conn: sqlite3.Connection) -> None:
+    """Rebuild a legacy watchlist table whose target_price column is NOT NULL."""
+    conn.execute("ALTER TABLE watchlist RENAME TO watchlist_legacy")
+    conn.execute(_WATCHLIST_TABLE_SQL)
+    conn.execute(
+        "INSERT INTO watchlist "
+        "(id, household_id, name, target_price, target_unit_price, target_unit, created_at) "
+        "SELECT id, household_id, name, target_price, target_unit_price, target_unit, created_at "
+        "FROM watchlist_legacy"
+    )
+    conn.execute("DROP TABLE watchlist_legacy")
 
 
 def init_db(db_path: str | None = None) -> None:

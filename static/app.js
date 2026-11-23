@@ -80,6 +80,7 @@
   const dealsResults = document.getElementById("deals-results");
   const dealsStatus = document.getElementById("deals-status");
   const degradedBanner = document.getElementById("degraded-banner");
+  const sourceUnavailableBanner = document.getElementById("source-unavailable");
   const listsDataEl = document.getElementById("user-lists-data");
 
   let userLists = [];
@@ -213,6 +214,7 @@
     dealsStatus.textContent = "Searching...";
     dealsResults.textContent = "";
     if (degradedBanner) degradedBanner.classList.add("hidden");
+    if (sourceUnavailableBanner) sourceUnavailableBanner.classList.add("hidden");
 
     try {
       const res = await fetch(
@@ -222,9 +224,14 @@
         window.location.href = "/login";
         return;
       }
+      if (res.status === 503) {
+        if (sourceUnavailableBanner) sourceUnavailableBanner.classList.remove("hidden");
+        dealsStatus.textContent = "Deals source unavailable.";
+        return;
+      }
       const data = await res.json();
       if (!res.ok) {
-        dealsStatus.textContent = data.detail || "Search failed.";
+        dealsStatus.textContent = data.detail || data.error || "Search failed.";
         return;
       }
       const headerDegraded = res.headers.get("X-Deals-Degraded") === "true";
@@ -387,10 +394,14 @@
         }
         card.appendChild(el("div", "watchlist-subline", subline));
 
-        const targetBits = ["Target: " + formatMoney(row.target_price) + " pack"];
+        const targetBits = [];
+        if (row.target_price !== null && row.target_price !== undefined) {
+          targetBits.push("Target: " + formatMoney(row.target_price) + " pack");
+        }
         if (row.target_unit_price !== null && row.target_unit_price !== undefined) {
           targetBits.push(formatUnitPrice(row.target_unit_price, row.target_unit));
         }
+        if (!targetBits.length) targetBits.push("No target set");
         card.appendChild(el("div", "meta-row", targetBits.join(" · ")));
 
         const actions = el("div", "card-actions");
@@ -413,6 +424,7 @@
   }
 
   if (watchlistForm && watchlistItems) {
+    const watchlistFeedback = document.getElementById("watchlist-feedback");
     refreshWatchlistMatches();
     watchlistForm.addEventListener("submit", async function (ev) {
       ev.preventDefault();
@@ -423,14 +435,23 @@
       if (!nameEl || !targetEl) return;
       const payload = {
         name: nameEl.value.trim(),
-        target_price: Number(targetEl.value),
       };
+      if (targetEl.value.trim() !== "") {
+        payload.target_price = Number(targetEl.value);
+      }
       if (unitTargetEl && unitTargetEl.value.trim() !== "") {
         payload.target_unit_price = Number(unitTargetEl.value);
       }
       if (unitEl && unitEl.value.trim() !== "") {
         payload.target_unit = unitEl.value.trim();
       }
+      if (payload.target_price === undefined && payload.target_unit_price === undefined) {
+        if (watchlistFeedback) {
+          watchlistFeedback.textContent = "Enter a pack target, a unit target, or both.";
+        }
+        return;
+      }
+      if (watchlistFeedback) watchlistFeedback.textContent = "";
       const res = await fetch("/api/watchlist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -442,6 +463,15 @@
         if (unitTargetEl) unitTargetEl.value = "";
         if (unitEl) unitEl.value = "";
         refreshWatchlistMatches();
+      } else if (watchlistFeedback) {
+        let detail = "Could not save staple.";
+        try {
+          const data = await res.json();
+          detail = data.detail || detail;
+        } catch (_err) {
+          // keep generic message
+        }
+        watchlistFeedback.textContent = detail;
       }
     });
   }

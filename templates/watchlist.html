@@ -6,7 +6,7 @@
   <form id="watchlist-form" class="add-item-form" autocomplete="off">
     <div class="add-item-grid">
       <input id="staple-name" name="name" type="text" placeholder="Staple (e.g. olive oil)" required aria-label="Staple name">
-      <input id="staple-target" name="target_price" type="number" step="0.01" min="0" placeholder="Pack $" required aria-label="Target pack price">
+      <input id="staple-target" name="target_price" type="number" step="0.01" min="0" placeholder="Pack $ (optional)" aria-label="Target pack price">
     </div>
     <div class="add-item-grid">
       <input id="staple-unit-target" name="target_unit_price" type="number" step="0.01" min="0" placeholder="Unit target $ (optional)" aria-label="Target unit price">
@@ -14,6 +14,7 @@
     </div>
     <button type="submit" class="btn-primary btn-block">Add Staple</button>
   </form>
+  <p id="watchlist-feedback" class="status-line muted" role="status"></p>
 </section>
 
 <div id="watchlist-degraded" class="alert alert-warn hidden" role="status">
@@ -25,13 +26,17 @@
   <article class="card" data-staple-id="{{ staple.id }}">
     <div class="card-head">
       <strong>{{ staple.name }}</strong>
+      {% if staple.target_price is not none %}
+      <span class="badge badge-neutral">Target ${{ "%.2f"|format(staple.target_price) }} pack</span>
+      {% endif %}
       {% if staple.target_unit_price is not none %}
       <span class="badge badge-neutral">Target ${{ "%.2f"|format(staple.target_unit_price) }}{% if staple.target_unit %}/{{ staple.target_unit }}{% else %}/unit{% endif %}</span>
-      {% else %}
-      <span class="badge badge-neutral">Target ${{ "%.2f"|format(staple.target_price) }}</span>
+      {% endif %}
+      {% if staple.target_price is none and staple.target_unit_price is none %}
+      <span class="badge badge-neutral">No target</span>
       {% endif %}
     </div>
-    {% if staple.target_unit_price is not none %}
+    {% if staple.target_price is not none and staple.target_unit_price is not none %}
     <div class="meta-row">Pack target ${{ "%.2f"|format(staple.target_price) }}</div>
     {% endif %}
     <p class="muted">Checking current deals...</p>

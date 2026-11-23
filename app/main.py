@@ -42,7 +42,7 @@ class WatchlistCreate(BaseModel):
     """Payload for adding a staple to the household watchlist."""
 
     name: str = Field(min_length=1)
-    target_price: float = Field(ge=0)
+    target_price: float | None = Field(default=None, ge=0)
     target_unit_price: float | None = Field(default=None, ge=0)
     target_unit: str | None = None
 
@@ -248,6 +248,19 @@ def api_deals(request: Request, q: str = "", sort: str = flipp.DEFAULT_SORT) -> 
         postal = _effective_postal(user)
         clean_sort = flipp.normalize_sort(sort)
         result = flipp.cached_search(conn, clean_q, postal, clean_sort)
+
+        if result.degraded and not result.stale and not result.items:
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "code": "deals_source_unavailable",
+                    "error": result.error or "flipp fetch failed with no cached payload",
+                },
+                headers={
+                    "X-Deals-Degraded": "true",
+                    "X-Deals-Stale": "false",
+                },
+            )
 
         if not result.degraded and result.items:
             flipp.record_price_history(conn, result.items)
@@ -470,6 +483,11 @@ def api_add_watchlist(request: Request, body: WatchlistCreate) -> dict[str, Any]
     clean_name = body.name.strip()
     if not clean_name:
         raise HTTPException(status_code=422, detail="Staple name must not be empty")
+    if body.target_price is None and body.target_unit_price is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Provide target_price, target_unit_price, or both",
+        )
 
     clean_unit = body.target_unit.strip() if body.target_unit is not None else None
     if not clean_unit:
@@ -486,7 +504,7 @@ def api_add_watchlist(request: Request, body: WatchlistCreate) -> dict[str, Any]
             (
                 user["household_id"],
                 clean_name,
-                float(body.target_price),
+                float(body.target_price) if body.target_price is not None else None,
                 unit_price,
                 clean_unit,
                 now,

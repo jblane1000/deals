@@ -339,6 +339,12 @@ def test_watchlist_migration_on_pre_v11_db(
         cols = {row["name"] for row in check.execute("PRAGMA table_info(watchlist)").fetchall()}
         assert "target_unit_price" in cols
         assert "target_unit" in cols
+        price_col = next(
+            row
+            for row in check.execute("PRAGMA table_info(watchlist)").fetchall()
+            if row["name"] == "target_price"
+        )
+        assert price_col["notnull"] == 0
 
         rows = check.execute(
             "SELECT name, target_price, target_unit_price, target_unit FROM watchlist"
@@ -348,5 +354,17 @@ def test_watchlist_migration_on_pre_v11_db(
         assert rows[0]["target_price"] == 7.50
         assert rows[0]["target_unit_price"] is None
         assert rows[0]["target_unit"] is None
+
+        check.execute(
+            "INSERT INTO watchlist (household_id, name, target_price, target_unit_price, "
+            "target_unit, created_at) VALUES (1, 'dish soap', NULL, 1.10, 'L', "
+            "'2026-11-23T00:00:00+00:00')"
+        )
+        check.commit()
+        null_row = check.execute(
+            "SELECT target_price FROM watchlist WHERE name = 'dish soap'"
+        ).fetchone()
+        assert null_row is not None
+        assert null_row["target_price"] is None
     finally:
         check.close()

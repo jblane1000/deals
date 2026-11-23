@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import flipp
+from app import db, flipp
 from tests.conftest import login_as
 
 
@@ -178,3 +179,112 @@ def test_watchlist_matches_reports_degraded_when_flipp_fails(
     assert rows[0]["basis"] == "price_absolute"
     assert rows[0]["meets_target"] is False
     assert rows[0]["degraded"] is True
+
+
+def _failing_flipp_result(error: str) -> flipp.FlippResult:
+    """Build a degraded, non-stale flipp result for source-failure tests."""
+    return flipp.FlippResult(
+        items=[],
+        degraded=True,
+        stale=False,
+        fetched_at="2026-11-23T12:00:00+00:00",
+        error=error,
+    )
+
+
+def test_api_deals_returns_503_when_source_fails_and_cache_is_empty(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    error = "flipp execution failed: [Errno 2] No such file or directory: 'flipp'"
+
+    def failing_search(query: str, postal: str, sort: str = "unit-price-asc") -> flipp.FlippResult:
+        return _failing_flipp_result(error)
+
+    monkeypatch.setattr(flipp, "search", failing_search)
+    login_as(client, "jason", "pass1234")
+
+    resp = client.get("/api/deals?q=milk")
+    assert resp.status_code == 503
+    assert resp.headers["X-Deals-Degraded"] == "true"
+    assert resp.headers["X-Deals-Stale"] == "false"
+    body = resp.json()
+    assert body["code"] == "deals_source_unavailable"
+    assert body["error"] == error
+
+
+def test_api_deals_serves_stale_cache_with_200_when_source_fails(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    milk_fixture_raw: str,
+) -> None:
+    parsed = flipp.parse_flipp_payload(milk_fixture_raw)
+    login_as(client, "jason", "pass1234")
+
+    with db.db_session() as conn:
+        conn.execute(
+            "INSERT INTO deals_cache (query_key, postal, payload_json, fetched_at) "
+            "VALUES (?, ?, ?, ?)",
+            (
+                flipp.make_query_key("milk", "unit-price-asc"),
+                "M5V3A8",
+                json.dumps(parsed),
+                "2026-11-01T00:00:00+00:00",
+            ),
+        )
+
+    def failing_search(query: str, postal: str, sort: str = "unit-price-asc") -> flipp.FlippResult:
+        return _failing_flipp_result("flipp timed out")
+
+    monkeypatch.setattr(flipp, "search", failing_search)
+
+    resp = client.get("/api/deals?q=milk")
+    assert resp.status_code == 200
+    assert resp.headers["X-Deals-Degraded"] == "true"
+    assert resp.headers["X-Deals-Stale"] == "true"
+    rows: list[dict[str, Any]] = resp.json()
+    assert len(rows) == 3
+    assert all(row["degraded"] is True for row in rows)
+
+
+def test_watchlist_accepts_unit_only_target(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    milk_fixture_raw: str,
+) -> None:
+    _patch_flipp_with_fixture(monkeypatch, milk_fixture_raw)
+    login_as(client, "jason", "pass1234")
+
+    resp = client.post(
+        "/api/watchlist",
+        json={"name": "olive oil", "target_unit_price": 2.0, "target_unit": "L"},
+    )
+    assert resp.status_code == 201
+    created = resp.json()
+    assert created["target_price"] is None
+    assert created["target_unit_price"] == 2.0
+    assert created["target_unit"] == "L"
+
+    listed = client.get("/api/watchlist").json()
+    assert listed[0]["target_price"] is None
+
+    matches = client.get("/api/watchlist/matches").json()
+    assert len(matches) == 1
+    assert matches[0]["target_price"] is None
+    assert matches[0]["basis"] == "unit_price"
+    assert matches[0]["meets_target"] is True
+
+    page = client.get("/watchlist")
+    assert page.status_code == 200
+    assert "Target $2.00/L" in page.text
+
+
+def test_watchlist_rejects_staple_without_any_target(client: TestClient) -> None:
+    login_as(client, "jason", "pass1234")
+
+    resp = client.post("/api/watchlist", json={"name": "olive oil"})
+    assert resp.status_code == 422
+    assert "target_price" in resp.json()["detail"]
+
+    unit_only_hint = client.post("/api/watchlist", json={"name": "soap", "target_unit": "L"})
+    assert unit_only_hint.status_code == 422
