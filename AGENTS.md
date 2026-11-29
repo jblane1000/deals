@@ -13,9 +13,9 @@ env -u PYTHONPATH .venv/bin/python -m ruff format --check .
 Smoke check against a running server:
 
 ```bash
-env -u PYTHONPATH DEALS_USERS="jason:p1,zhanna:p2" DEALS_POSTAL=L6H1A1 DEALS_SECRET=smoke-test-only \
+env -u PYTHONPATH DEALS_USERS="jason:p1,zhanna:p2" DEALS_POSTAL=A1A1A1 DEALS_SECRET=smoke-test-only \
   DEALS_DB=/tmp/deals_smoke.db .venv/bin/python -m uvicorn app.main:app --port 8091
-env -u PYTHONPATH DEALS_USERS="jason:p1,zhanna:p2" DEALS_POSTAL=L6H1A1 \
+env -u PYTHONPATH DEALS_USERS="jason:p1,zhanna:p2" DEALS_POSTAL=A1A1A1 \
   .venv/bin/python scripts/smoke.py --base-url http://127.0.0.1:8091
 ```
 
