@@ -368,3 +368,6 @@ def test_watchlist_migration_on_pre_v11_db(
         assert null_row["target_price"] is None
     finally:
         check.close()
+
+def test_ci_gate_proof() -> None:
+    assert 1 == 2, "deliberate failure to prove the CI gate bites"
