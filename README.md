@@ -43,6 +43,28 @@ docker compose up --build
 
 Ensure the `flipp` CLI is available on `PATH` (or mounted into the container) for live searches.
 
+## Tests
+
+```bash
+env -u PYTHONPATH python -m pytest -q -m "not live"   # the gate: 32 tests, no network
+env -u PYTHONPATH python -m pytest -q -m live         # two tests that hit the real Flipp service
+python -m ruff check .
+```
+
+`env -u PYTHONPATH` is not decoration: this shell exports a `PYTHONPATH` that shadows the local
+`tests` package and makes `pip` believe dependencies are already installed, so an inherited
+`PYTHONPATH` produces import errors and half-installed venvs. CI (`.github/workflows/ci.yml`) runs the
+same three commands on Python 3.12 and 3.13.
+
+## What this does not do
+
+- **No real-time stock or availability** — `flipp` returns flyer listings, not inventory.
+- **No unit-price parsing it did not earn** — a pack with no parseable size has no unit price, and
+  rows without one sort after rows with one rather than being guessed at.
+- **No promise that the source works** — see the Flipp caveat below; a dead upstream degrades to
+  cached data and says so, it does not pretend to be current.
+- **No price history backfill** — history accumulates only from searches actually performed.
+
 ## Flipp Caveat
 
 `flipp` is a reverse-engineered client for Flipp's private API and **will break if the upstream API changes**. To remain usable when `flipp` fails, times out (30s hard limit), or returns unexpected output:
