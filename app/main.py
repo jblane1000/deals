@@ -18,6 +18,7 @@ from app import auth, db, flipp
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 LIST_LOOKUP_CAP = 25
+MIN_PASSWORD_LENGTH = 8
 
 
 class ListItemCreate(BaseModel):
@@ -208,6 +209,96 @@ def logout() -> RedirectResponse:
     response = RedirectResponse(url="/login", status_code=303)
     response.delete_cookie(key=auth.SESSION_COOKIE_NAME, path="/")
     return response
+
+
+def _render_account_page(
+    request: Request,
+    user: dict[str, Any] | None,
+    *,
+    error: str | None = None,
+    changed: bool = False,
+    status_code: int = 200,
+) -> Response:
+    return templates.TemplateResponse(
+        request,
+        "account.html",
+        {
+            "user": user,
+            "postal": _effective_postal(user) if user is not None else "",
+            "active_nav": "account",
+            "error": error,
+            "changed": changed,
+            "min_length": MIN_PASSWORD_LENGTH,
+        },
+        status_code=status_code,
+    )
+
+
+@app.get("/account/password", response_class=HTMLResponse)
+def account_password_page(request: Request, changed: str = "") -> Response:
+    """Render the authenticated change-password screen."""
+    with db.db_session() as conn:
+        user_or_redir = _require_page_user(request, conn)
+        if isinstance(user_or_redir, RedirectResponse):
+            return user_or_redir
+        user = user_or_redir
+
+    return _render_account_page(request, user, changed=(changed == "1"))
+
+
+@app.post("/account/password", response_class=HTMLResponse)
+def change_password_submit(
+    request: Request,
+    current_password: str = Form(""),
+    new_password: str = Form(""),
+    confirm_password: str = Form(""),
+) -> Response:
+    """Validate current password and update the logged-in user's password hash."""
+    with db.db_session() as conn:
+        user = _get_session_user(request, conn)
+        if user is None:
+            return _render_account_page(
+                request,
+                None,
+                error="Authentication is required to change your password.",
+                status_code=401,
+            )
+
+        row = conn.execute(
+            "SELECT password_hash FROM user WHERE id = ?",
+            (user["id"],),
+        ).fetchone()
+        if row is None or not auth.verify_password(current_password, row["password_hash"]):
+            return _render_account_page(
+                request,
+                user,
+                error="Current password is incorrect.",
+                status_code=403,
+            )
+
+        if len(new_password) < MIN_PASSWORD_LENGTH:
+            return _render_account_page(
+                request,
+                user,
+                error=f"New password must be at least {MIN_PASSWORD_LENGTH} characters long.",
+                status_code=400,
+            )
+
+        if confirm_password != new_password:
+            return _render_account_page(
+                request,
+                user,
+                error="New password and confirmation do not match.",
+                status_code=400,
+            )
+
+        new_hash = auth.hash_password(new_password)
+        conn.execute(
+            "UPDATE user SET password_hash = ? WHERE id = ?",
+            (new_hash, user["id"]),
+        )
+
+    return RedirectResponse(url="/account/password?changed=1", status_code=303)
 
 
 @app.get("/", response_class=HTMLResponse)

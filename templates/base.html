@@ -13,19 +13,25 @@
     <div class="top-bar-inner">
       <a class="brand" href="/">Deals</a>
       <div class="top-actions">
+        {% if user %}
         <button type="button" id="postal-pill" class="pill-btn" aria-expanded="false">
           <span id="postal-display">{{ postal or "Set postal" }}</span>
         </button>
-        <span class="user-chip">{{ user.name }}</span>
+        <a class="user-chip" href="/account/password" title="Change password">{{ user.name }}</a>
         <a class="logout-link" href="/logout">Out</a>
+        {% else %}
+        <a class="logout-link" href="/login">Sign in</a>
+        {% endif %}
       </div>
     </div>
+    {% if user %}
     <form id="postal-form" class="postal-bar hidden" autocomplete="off">
       <label class="sr-only" for="postal-input">Postal code</label>
       <input id="postal-input" name="postal_code" type="text" value="{{ postal }}" placeholder="Postal / ZIP" required>
       <button type="submit" class="btn-primary">Save</button>
       <span id="postal-feedback" class="form-msg" aria-live="polite"></span>
     </form>
+    {% endif %}
   </header>
 
   <main class="page-main">
